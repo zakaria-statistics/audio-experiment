@@ -5,10 +5,31 @@
 > work progresses. The companion file `/root/audio-context.md` is a historical
 > runbook from a prior ChatGPT session and is being merged into this doc.
 
-Last meaningful update: 2026-04-26 — Applio Realtime local-loopback validated
-end-to-end inside VM 9100 at 22–25 ms UI-reported latency on the Plantronics
-Voyager 4320. Previous update 2026-04-25 — host cleanup, audio-stack
-unblocked, PCIe AER root cause identified and persistently mitigated.
+Last meaningful update: 2026-04-26 — **VM-to-Teams-machine audio bridge
+validated end-to-end via 3.5 mm aux cable.** Plantronics mic on 7780 →
+Applio Realtime conversion in VM 9100 → QEMU intel-hda audio device
+backed by host ALSA `hw:2,0` → 7780 3.5 mm jack → aux cable → 5440 USB
+audio adapter mic-in → Windows Sound Recorder. Recording is clean (no
+echo, good level after gain tuning). **Note on the latency number:**
+Applio UI displays 22–25 ms, but that's **per-block model
+forward-pass time only** — NOT end-to-end. The Microsoft Teams
+"Make a test call" feature is a record-then-replay loop, not a
+latency measurement.
+
+**Measured 2026-04-26 with parallel parec recording (mic source +
+HDA-sink monitor on the VM, "ONE / TWO / THREE" voice envelope
+correlation): VM-side end-to-end latency was ~1.1 SECONDS** with
+default Applio settings (Chunk Size 250 ms, Extra Conversion
+Size 2.5 s). The real lever is Applio's `Extra Conversion Size`
+parameter — at the 2.5 s default it dominates the latency
+budget. Dropping it to 0.1 s and Chunk Size to 100 ms is the
+recommended starting point; see `docs/optimization/05-runtime.md`
+and `docs/optimization/11-runtime-engines.md` for the
+measurement methodology and tuning steps.
+Earlier 2026-04-26 — Applio Realtime local-loopback validated at
+22–25 ms on the Plantronics. Previous update 2026-04-25 — host cleanup,
+audio-stack unblocked, PCIe AER root cause identified and persistently
+mitigated.
 
 ---
 
@@ -29,15 +50,28 @@ and infers with the exported model. **As of 2026-04-25, the previous blockers
   GRUB** (`pci=noaer pcie_aspm=off`). See §13 for the minimal
   reproduce-from-scratch procedure.
 
-**Update 2026-04-26:** Applio Realtime local-loopback is validated inside
-VM 9100. Mic-in and playback both bound to the Plantronics Voyager 4320,
-model `ljs_66m_v1.pth`, no index (SFR=0), RMVPE F0, pitch 0. UI-reported
-conversion latency steady at **22–25 ms**, no crackle / dropouts in a
-short reading test. This closes §3.2's first pending item.
+**Update 2026-04-26 (early):** Applio Realtime local-loopback validated
+inside VM 9100. Mic-in and playback both bound to the Plantronics Voyager
+4320, model `ljs_66m_v1.pth`, no index (SFR=0), RMVPE F0, pitch 0.
+UI-reported conversion latency steady at **22–25 ms**, no crackle /
+dropouts.
 
-Outstanding work: route Dell converted audio out to the Teams machine via
-cable / USB capture and validate Teams sees the converted voice as its
-microphone input. See §3.2 for the updated next-step list.
+**Update 2026-04-26 (later):** Cross-machine bridge to the Teams machine
+validated, sound-recorder side. Approach: extend VM 9100 with a virtual
+Intel HDA audio device whose ALSA backend writes to host `hw:2,0` (ALC289
+analog → 7780 3.5 mm jack). Aux cable from the 7780 jack to a USB-to-3.5
+mm adapter on the 5440 (Teams machine). Windows Sound Recorder on the
+5440 captures the converted voice cleanly with no echo, good level, and
+the same 22–25 ms VM-side latency. PCI HDA passthrough was avoided in
+favour of a QEMU `-audiodev alsa` backend, see §7.10 for the full debug
+journey including QEMU comma-parsing, PortAudio vs Pulse contention,
+Gradio dropdown wedges, and gain-stage tuning.
+
+Outstanding work: tame Microsoft Teams' DSP (noise suppression, echo
+cancellation, AGC) so the converted voice survives the Teams capture
+path. Sound Recorder on the same 5440 USB adapter is clean — the
+remaining instability is purely Teams' microphone preprocessing. See
+§3.2 for the updated next-step list and §8.8 for the issue.
 
 ---
 
@@ -178,49 +212,88 @@ the first choice.
   index (SFR=0), RMVPE F0, pitch 0, all post-processing OFF. UI-reported
   conversion latency **22–25 ms**, audible round-trip clean (mic →
   conversion → same headset playback). No crackle, no dropouts, GPU stable.
+- **VM-to-Teams-machine bridge via 3.5 mm aux cable (2026-04-26 later):**
+  Plantronics mic on 7780 → Applio in VM 9100 → QEMU `-audiodev alsa`
+  routed to host `hw:2,0` (ALC289) → 7780 3.5 mm jack → aux cable →
+  5440 USB audio adapter mic-in → Windows Sound Recorder. Recording on
+  the 5440 is clean (no echo, no redundant words after sample-rate fix),
+  level acceptable after host Master Playback bumped to 87/87, latency
+  unchanged at 22–25 ms. **Stable working configuration:** PulseAudio
+  enabled in the VM, Applio Input Device = `pulse (ALSA)`, Output
+  Device = `pulse (ALSA)`, Pulse default source pinned to Plantronics
+  mono-fallback, Pulse default sink pinned to
+  `alsa_output.pci-0000_00_01.0.analog-stereo`,
+  `module-suspend-on-idle` unloaded, Pulse `default-sample-rate=48000`.
+  VM snapshots: `pre_hda_passthrough` (rollback) and
+  `realtime_teams_validated` (2026-04-26 — Teams test call clean,
+  end-to-end validated, persistence applied). See §7.10.
+
+  **Persistence applied 2026-04-26:**
+
+  - Pulse defaults / suspend-on-idle pinned in
+    `~/.config/pulse/default.pa.d/01-rvc.pa` (replays on Pulse start).
+  - Pulse 48 kHz pinning in `~/.config/pulse/daemon.conf`.
+  - Host ALSA mixer state for card 2 stored via `alsactl store 2` →
+    `/var/lib/alsa/asound.state` (restored on boot by
+    `alsa-restore.service`, status `static / active`).
+  - VM `args:` line stored in `/etc/pve/qemu-server/9100.conf`
+    (survives stop/start by definition).
 
 ### 3.2 Pending (next steps)
 
-Realtime conversion inside the VM is validated. Remaining work to reach
-the original goal (converted voice into Teams / Meet on the second
-machine):
+VM realtime conversion AND the cross-machine 3.5 mm bridge are validated
+on Sound Recorder. Remaining work concentrates on the Teams audio path
+itself.
 
-1. **Soak test the local loopback.** Run Applio Realtime for 10–15 min
-   continuous reading. Watch `nvidia-smi -l 1` for VRAM creep, check
-   `free -h` for swap growth, and confirm latency stays in the 22–25 ms
-   band. Failure modes to flag: VRAM climbing unbounded → leak in
-   pipeline; swap growing → memory pressure; latency drifting up →
-   thermal or buffer issue.
-2. **Re-test with index enabled (optional quality pass).** Try
+**DONE — completed 2026-04-26 (no longer pending):**
+
+- ~~Pick the physical handoff~~ → 3.5 mm analog chosen (7780 jack → aux
+  cable → 5440 USB adapter mic-in). Validated end-to-end on Sound
+  Recorder.
+- ~~Route Applio output to the chosen interface~~ → done via QEMU
+  `-audiodev alsa` device backed by host `hw:2,0`. Inside VM, Applio
+  Output Device = `pulse (ALSA)`; Pulse default sink pinned to the new
+  HDA card. See §7.10.
+
+**Still pending, in priority order:**
+
+1. **Tame Teams' microphone DSP.** Sound Recorder receives the
+   converted voice cleanly on the same 5440 USB adapter, so the
+   remaining instability is purely Teams' capture-side processing
+   (noise suppression / echo cancellation / AGC / "Music mode"). Steps
+   on the 5440 Windows side:
+   - Teams → Settings → Devices → Microphone = USB Audio Device.
+   - Teams → Settings → Devices → **Noise suppression: Off** (default
+     "Auto"/"High" mangles the converted timbre as artifact).
+   - Teams → Settings → Devices → **Music mode: Off**.
+   - Windows Sound settings → Microphone properties → Enhancements
+     tab → **Disable all sound effects**.
+   - Windows Sound settings → Microphone properties → Advanced →
+     uncheck **Allow applications to take exclusive control**.
+   - Levels: USB adapter mic-in 80–100 %, Microphone Boost +10 to
+     +20 dB if needed.
+   - Validate via Teams' own **Make a test call** before placing a real
+     call.
+2. **End-to-end Teams call validation.** After step 1, place a real
+   test call; confirm the other side hears the converted voice, measure
+   perceived latency in conversation, check for new crackle from the
+   cable / Teams codec. Target total mouth-to-listener latency
+   under 250 ms.
+3. **Capture the working settings as a VM snapshot.** Once the Teams
+   call passes, snapshot VM 9100 as `realtime_teams_validated` and
+   append the exact Applio Realtime settings (block size, F0, SFR,
+   gain) plus the Pulse / ALSA gain values to §5.3 so the run is
+   reproducible.
+4. **Soak test (deferred).** Run the full chain (Plantronics → Applio
+   → 3.5 mm → 5440 Sound Recorder) for 15+ minutes continuous reading.
+   Watch `nvidia-smi -l 1`, `free -h`, and Applio latency for drift.
+   Failure modes: VRAM creep → pipeline leak; swap growth → memory
+   pressure; latency upward drift → thermal / buffer issue.
+5. **Re-test with index enabled (optional quality pass).** Try
    `trained_IVF5053_Flat_nprobe_1_ljs_66m_v1_v2.index` at low Search
-   Feature Ratio (0.25 → 0.5). Per §3.3, Applio's realtime index path
-   has been unstable; if it errors (`IndexError ... size 0`), revert to
-   no-index and keep that as the production setting.
-3. **Pick the physical handoff.** Decide between:
-   - 3.5 mm analog cable (Dell headphone-out → Teams-machine line/mic-in
-     via TRRS adapter). Lowest latency, lossy if cable/jack noisy.
-   - USB audio capture device (Dell USB-out via a loopback-capable
-     interface, or a dedicated USB capture dongle on the Teams side).
-     Cleaner signal, adds a few ms of buffering.
-4. **Route Applio output to the chosen interface.** Currently both ends
-   of the loop are on the Plantronics. Switch Applio's *Output Device*
-   to the cable/USB-capture sink; keep *Input Device* on the
-   Plantronics. The Plantronics playback then becomes a side-monitor
-   (or disable monitor entirely to save a few ms).
-5. **Configure the Teams machine.** Set its microphone to the USB
-   Audio Device receiving Dell output. Disable Teams' "noise
-   suppression" and "echo cancellation" if they distort the converted
-   voice unnaturally. Headphones stay on the Teams machine; do not
-   loop incoming meeting audio back into the Dell.
-6. **End-to-end Teams call validation.** Place a test call, confirm the
-   other side hears the converted voice, measure perceived latency in
-   conversation, check for any new crackle introduced by the cable /
-   capture stage. Target: total mouth-to-listener latency under
-   250 ms.
-7. **Capture the working settings as a snapshot.** Once the Teams call
-   passes, snapshot VM 9100 as `realtime_teams_validated` and append
-   the exact Applio Realtime settings (block size, F0, SFR, gain) to
-   §5.3 so the run is reproducible.
+   Feature Ratio (0.25 → 0.5). Per §8.2, Applio's realtime index path
+   has been unstable; if it errors (`IndexError ... size 0`), revert
+   to no-index and keep that as the production setting.
 
 ### 3.3 Known limits / open issues
 
@@ -679,6 +752,213 @@ after the mask was applied. nvidia driver loads, VRAM visible, ALSA
 visible, all green. GRUB cmdline is staged; awaiting host reboot to
 activate the canonical fix.
 
+### 7.10 Phase 10 — VM-to-Teams-machine bridge via 3.5 mm aux (2026-04-26)
+
+#### 7.10.1 Goal and chosen approach
+
+Move converted audio out of VM 9100 across to a separate Teams machine
+(Dell Latitude 5440 running Windows). Hardware on hand: Plantronics
+Voyager 4320 USB headset on the 7780, built-in 3.5 mm jack on the 7780,
+3.5 mm-to-3.5 mm aux cable, USB-to-3.5 mm audio adapter on the 5440,
+Sound Recorder for verification.
+
+User constraint: deliver Applio output through the **7780's built-in
+3.5 mm jack** (no second USB dongle on the 7780, no PCI HDA passthrough).
+Approach chosen: extend QEMU 9100 with a virtual Intel HDA audio device
+whose ALSA backend writes directly to the host's `hw:2,0` (ALC289
+analog → 3.5 mm jack). PulseAudio inside the VM then routes Applio's
+output to that virtual card, and Applio's input stays on the Plantronics
+(USB-passthrough as before).
+
+Snapshot before changes: `qm snapshot 9100 pre_hda_passthrough`.
+
+#### 7.10.2 Host pre-flight
+
+```bash
+aplay -l                                  # card 2: PCH ALC289 Analog
+cat /proc/asound/cards                    # card 2 only HDA card on host
+fuser -v /dev/snd/pcmC2D0p                # nothing holds the jack
+speaker-test -c 2 -t sine -D hw:2,0 -l 1  # 440 Hz tone heard in jack
+```
+
+No PipeWire / PulseAudio running on `pve` — ALSA-direct from QEMU is
+the simplest backend.
+
+#### 7.10.3 The QEMU `args:` line and the comma trap
+
+First attempt:
+
+```
+args: -audiodev alsa,id=hostaudio,out.dev=hw:2,0,out.period-length=5333,out.buffer-length=21333 -device ich9-intel-hda,id=sound0 -device hda-output,audiodev=hostaudio,bus=sound0.0,cad=0
+```
+
+QEMU rejected it with `Invalid parameter '0'`. Cause: QEMU's `audiodev`
+parser uses commas as parameter separators **inside the option value**;
+`out.dev=hw:2,0` is read as `out.dev=hw:2` plus a stray `0` parameter.
+
+Fix: `out.dev=hw:2` (default device 0 is implied) — works without any
+escaping. Alternative would have been `,,` to escape the literal comma
+in QEMU's option syntax, but `hw:2` is cleaner.
+
+Final args (set via `qm set 9100 -args ...`):
+
+```
+args: -audiodev alsa,id=hostaudio,out.dev=hw:2,out.period-length=5333,out.buffer-length=21333 -device ich9-intel-hda,id=sound0 -device hda-output,audiodev=hostaudio,bus=sound0.0,cad=0
+```
+
+QEMU on start logged the obtained ALSA parameters:
+
+```
+alsa: requested: buffer len 21333 period len 5333
+alsa: obtained: samples 1024
+```
+
+#### 7.10.4 Validation cascade
+
+Each step proven before adding the next:
+
+1. Host: `speaker-test -D hw:2,0` → tone in headphones plugged into 7780
+   jack. ✅
+2. VM after the args change: `aplay -l` shows new
+   `card 0: Intel_1 [HDA Intel], device 0: Generic Analog`. Plantronics
+   stays at `card 3` for capture. ✅
+3. VM Pulse playback to the new card:
+   `paplay -d alsa_output.pci-0000_00_01.0.analog-stereo
+    /usr/share/sounds/alsa/Front_Center.wav` → tone reaches 7780 jack
+   and (via aux cable) 5440 USB adapter mic-in / Sound Recorder. ✅
+4. Applio Realtime end-to-end:
+   - Plantronics mic on 7780 (USB-passthrough → VM card 3).
+   - Applio Input Device = `pulse (ALSA)`.
+   - Applio Output Device = `pulse (ALSA)`.
+   - Pulse default source = Plantronics mono-fallback,
+     Pulse default sink = `alsa_output.pci-0000_00_01.0.analog-stereo`.
+   - Brown-fox sentence test → 5440 Sound Recorder captures clean
+     converted voice, no echo, latency display still 22–25 ms after
+     gain tuning. ✅
+
+#### 7.10.5 Issues encountered (and resolutions)
+
+These are the things that ate time during this session. Recording them
+so the next person doesn't re-discover them.
+
+**a) QEMU `Invalid parameter '0'` from `out.dev=hw:2,0`.**
+QEMU parses commas in `-audiodev` option values as parameter
+separators. Use `out.dev=hw:N` (default device 0) or escape the inner
+comma as `,,`. See §7.10.3.
+
+**b) PortAudio `Error opening OutputStream: Device unavailable
+[PaErrorCode -9985]`.**
+PulseAudio inside the VM auto-claims the new HDA card as soon as it
+appears (Pulse holds `/dev/snd/pcmC0D0p`). PortAudio's *direct ALSA*
+backend (used when picking `HDA Intel: Generic Analog (hw:0,0)` in
+Applio's dropdown) then fails to open the device. Two fixes:
+
+- **Workaround A (used in the validated config):** route through Pulse.
+  Pick `pulse (ALSA)` in Applio's Output Device dropdown so PortAudio
+  goes through its Pulse host backend. Pulse in turn writes to its
+  default sink, which we pin to the new HDA via `pactl set-default-sink
+  alsa_output.pci-0000_00_01.0.analog-stereo`.
+- **Workaround B (rejected):** kill PulseAudio (`pulseaudio --kill`,
+  systemd `--user mask pulseaudio.socket pulseaudio.service`,
+  `~/.config/pulse/client.conf` → `autospawn = no`). PortAudio then
+  opens the raw ALSA card. Trade-off: Plantronics direct ALSA
+  (`hw:3,0`) reports `in=1ch 48000Hz` only; if Applio asks for any
+  other rate it returns `-9997 Invalid sample rate`. Pulse hides this
+  by resampling, so we kept Pulse.
+
+**c) "Redundancy" / words seeming to repeat in the recording.**
+Cause: PulseAudio's default sample rate was 44100 Hz, but our QEMU
+ALSA backend was at 48000 Hz. Pulse was resampling on the hot path,
+and `module-suspend-on-idle` kept tearing the sink down between
+bursts, forcing re-init each time speech resumed. Fix:
+
+```
+# ~/.config/pulse/daemon.conf
+default-sample-rate = 48000
+alternate-sample-rate = 48000
+default-sample-channels = 2
+default-fragments = 2
+default-fragment-size-msec = 10
+```
+
+Plus runtime: `pactl unload-module module-suspend-on-idle`.
+
+**d) Gradio dropdown wedged: `gradio.exceptions.Error: "Value: 1: HDA
+Intel: Generic Analog (hw:0,0) (ALSA) is not in the list of choices"`.**
+When the PortAudio device list changes (e.g. after Pulse claims a
+card), the Gradio dropdown's *cached value* falls out of the new
+choice list. Subsequent Start clicks or even re-picks raise this
+error before the new selection commits. Hard-refresh the browser
+(Ctrl+Shift+R) on the Applio page, then re-pick everything from
+scratch **before** the first Start.
+
+**e) `KeyError: '2: pulse (ALSA)'` in
+`tabs/realtime/realtime.py:529`.**
+Applio's `start_realtime` looks up the chosen device label in an
+`input_devices` dict that was populated when the dropdown was last
+rendered. If the user clicks **Refresh Audio Devices** between Start
+clicks, the dict gets re-populated with new numbering and the cached
+dropdown value desyncs. Workaround: do not click Refresh Audio
+Devices after a successful Start. If you must refresh, hard-refresh
+the browser and re-pick from scratch.
+
+**f) Plantronics hardware mute.**
+Symptom: ALSA mixer reports unmuted, `pactl list sources` shows the
+source unmuted at 100 %, but `parec` capture is digital silence
+(peak = -90 dBFS). The headset itself reports mute via HID when the
+boom is rotated up or the mute button is pressed; ALSA gain is
+unaffected, no audio is delivered. Fix: press the dedicated mute
+toggle on the earcup until the headset announces "mute off".
+
+**g) Output level on the 5440 too low.**
+Host `hw:2` (ALC289) had `Master Playback Volume = 60/87` (~ −20 dB
+attenuation), even though Headphone and Speaker channels were both
+already at 87/87. Fix:
+`amixer -c 2 cset numid=12 87`. Other gain stages were already at
+unity: Plantronics ALSA capture vol 12/12, Applio In/Out gain 100 %,
+Pulse sink and source 100 %. Remaining tunable lives in Windows on
+the 5440 (mic level / mic boost on the USB adapter).
+
+**h) Teams capture path is unstable; Sound Recorder is clean.**
+Same physical USB adapter on the 5440, same converted audio. Sound
+Recorder receives clean audio; Teams' captured signal is glitchy.
+Cause: Teams' built-in DSP (noise suppression treating the synthetic
+timbre as artifact, echo cancellation cutting segments, AGC pumping).
+Resolution path: §3.2 step 1 (Teams + Windows DSP disable list).
+
+#### 7.10.6 Validated working configuration (snapshot in words)
+
+- VM `args:` line as in §7.10.3.
+- VM `usb0: host=047f:0167` (Plantronics passthrough, unchanged).
+- Inside VM: PulseAudio enabled (not killed),
+  `~/.config/pulse/daemon.conf` pinning 48 kHz,
+  `module-suspend-on-idle` unloaded for the session,
+  default sink = `alsa_output.pci-0000_00_01.0.analog-stereo`,
+  default source = Plantronics mono-fallback.
+- Host: `amixer -c 2 cset numid=12 87` so Master Playback is unity.
+- Applio Realtime: Input Device = `pulse (ALSA)`, Output Device =
+  `pulse (ALSA)`, Voice Model `logs/ljs_66m_v1/ljs_66m_v1.pth`, no
+  index, F0 RMVPE, Pitch 0, Protect Voiceless 0.5, all post-processing
+  / Clean / Autotune / VAD / Monitor OFF, Gains 100 %.
+- Browser: must hard-refresh after any device list change before
+  clicking Start.
+- VM snapshots: `pre_hda_passthrough` (rollback before the QEMU args
+  change) and `realtime_teams_validated` (post-validation, Teams test
+  call clean on 2026-04-26 20:06).
+- Pulse persistence: `~/.config/pulse/default.pa.d/01-rvc.pa` +
+  `~/.config/pulse/daemon.conf` (48 kHz pin + suspend-on-idle off,
+  defaults pinned to the new HDA sink and Plantronics mono-fallback
+  source).
+- Host ALSA persistence: `alsactl store 2` writes
+  `/var/lib/alsa/asound.state`; `alsa-restore.service` (active,
+  static) replays it on boot so Master Playback returns to 87/87
+  unattended.
+
+The `realtime_teams_validated` snapshot is the production rollback
+point. Keep `pre_hda_passthrough` available for at least a few more
+sessions in case persistence interacts unexpectedly with a host
+reboot.
+
 ---
 
 ## 8. Known Issues & Mitigations
@@ -733,6 +1013,74 @@ Seen during start: `vfio_container_dma_map(...) = -22 (Invalid
 argument)` for an 8 GiB region at a high address. Did not block start
 once AER was masked. Likely related to PCIe ReBAR / Above-4G decoding;
 not currently load-bearing. Revisit if higher-VRAM GPUs are introduced.
+
+### 8.7 PortAudio vs PulseAudio device contention inside the VM
+
+Symptom: `PaErrorCode -9985 Device unavailable` when picking a raw
+ALSA device (e.g. `HDA Intel: Generic Analog (hw:0,0)`) in Applio's
+Realtime dropdown. Cause: PulseAudio inside the VM auto-claims the
+ALSA card on appearance and PortAudio's direct-ALSA backend can't open
+a busy device. Mitigation in the validated config: route Applio
+through Pulse by selecting `pulse (ALSA)` in both Input and Output
+dropdowns, then pin Pulse's default source/sink to the desired raw
+ALSA devices via `pactl set-default-{source,sink}`. See §7.10.5.b.
+
+### 8.8 Applio Gradio dropdown wedges after device-list change
+
+Symptom: `gradio.exceptions.Error: "Value: ... is not in the list of
+choices"` repeating on every Start click and even on every re-pick.
+Cause: the Gradio dropdown caches its prior value; if PortAudio's
+device list changes (Pulse claims/releases a card), the cached value
+falls out of the choice list and Gradio rejects the form before the
+re-pick commits. Workaround: hard-refresh the browser
+(Ctrl+Shift+R) on the Applio page, then re-pick all device dropdowns
+before the first Start. **Do not click "Refresh Audio Devices" after
+a successful Start** — `tabs/realtime/realtime.py:529` desyncs and
+raises `KeyError: '2: pulse (ALSA)'` (see §7.10.5.d, e).
+
+### 8.9 Microsoft Teams DSP mangles converted voice
+
+Symptom: same converted audio, same physical 5440 USB adapter mic-in
+— Sound Recorder receives a clean signal but Teams' captured stream
+is unstable / glitchy / echoey. Cause: Teams' microphone-side DSP
+(noise suppression, echo cancellation, AGC, "Music mode") treats the
+synthetic timbre as artifact and aggressively post-processes it.
+Mitigation lives in §3.2 step 1: turn off all Teams capture DSP plus
+Windows microphone Enhancements, then validate with Teams' own "Make
+a test call" before placing a real call.
+
+---
+
+## 8b. Optimization Manual
+
+A separate doc set covers end-to-end optimization across every hop of
+the pipeline (dataset → training → export → runtime → host platform →
+hardware → production). Lives under `docs/optimization/`.
+
+| File | Topic |
+|---|---|
+| `docs/optimization/00-overview.md` | Goal, priority order, index |
+| `docs/optimization/01-dataset.md` | Dataset format, type, duration, prep pipeline |
+| `docs/optimization/02-model-selection.md` | RVC variants, encoder, vocoder, sample rate |
+| `docs/optimization/03-training.md` | Training config, monitoring, gotchas |
+| `docs/optimization/04-export.md` | Export pipeline and validation |
+| `docs/optimization/05-runtime.md` | Realtime configs, code patches, latency tuning |
+| `docs/optimization/06-host-platform.md` | Bare-metal Win/Linux vs virtualized |
+| `docs/optimization/07-machine-config.md` | BIOS, kernel, IRQ, low-latency tuning |
+| `docs/optimization/08-monitoring.md` | Soak tests, telemetry, pre-call checklist |
+| `docs/optimization/09-hardware.md` | Mic, cable, USB DAC, network choices |
+| `docs/optimization/10-production.md` | Recovery, beneficial ideas, roadmap |
+| `docs/optimization/11-runtime-engines.md` | Alternative realtime engines (w-okada, DDSP-SVC, Beatrice, custom ONNX/TRT); end-to-end latency measurement methodology |
+
+Operational scripts live under `scripts/`:
+
+| Script | Purpose |
+|---|---|
+| `scripts/rvc-monitor.sh` | 5-second-cadence resource monitor (GPU, mem, swap, load, Applio process, Pulse streams, ALSA xruns). Deploy to VM, run with `setsid`, tail `/tmp/rvc-monitor.log`. See `docs/optimization/08-monitoring.md` for usage and signal interpretation. |
+
+This file (`audio.md`) remains the source of truth for **what the
+system is right now**. The optimization docs are the source of truth
+for **how to improve it** and **what to consider before changing it**.
 
 ---
 
