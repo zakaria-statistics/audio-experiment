@@ -1,0 +1,14 @@
+ M app.py
+ M assets/config.json
+ D assets/zluda/patch-zluda-hip57.bat
+ D assets/zluda/patch-zluda-hip61.bat
+ D assets/zluda/patch-zluda-hip62.bat
+ D assets/zluda/patch-zluda-hip64.bat
+ D assets/zluda/run-applio-amd.bat
+ D run-applio.bat
+ M run-applio.sh
+ D run-install.bat
+ M run-install.sh
+ D run-tensorboard.bat
+ M rvc/infer/infer.py
+ M rvc/realtime/audio.py

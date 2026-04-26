@@ -1,0 +1,316 @@
+diff --git a/app.py b/app.py
+index 9e9cdeec..c8aca3be 100644
+--- a/app.py
++++ b/app.py
+@@ -161,6 +161,8 @@ with gr.Blocks(
+ 
+ 
+ def launch_gradio(server_name: str, server_port: int) -> None:
++    server_name = "0.0.0.0"
++    server_port = 6969
+     app, _, _ = Applio.launch(
+         favicon_path="assets/ICON.ico",
+         share="--share" in sys.argv,
+diff --git a/assets/config.json b/assets/config.json
+index ca1e2bb6..8318efc2 100644
+--- a/assets/config.json
++++ b/assets/config.json
+@@ -16,10 +16,10 @@
+     "input_device": "",
+     "output_device": "",
+     "monitor_device": "",
+-    "model_file": "",
++    "model_file": "logs/ljs_66m_v1/ljs_66m_v1.pth",
+     "index_file": "",
+     "client_input_device": "",
+     "client_output_device": "",
+     "client_monitor_device": ""
+   }
+-}
++}
+\ No newline at end of file
+diff --git a/assets/zluda/patch-zluda-hip57.bat b/assets/zluda/patch-zluda-hip57.bat
+deleted file mode 100644
+index 21490a60..00000000
+--- a/assets/zluda/patch-zluda-hip57.bat
++++ /dev/null
+@@ -1,7 +0,0 @@
+-rmdir /S /q zluda
+-curl -s -L https://github.com/lshqqytiger/ZLUDA/releases/download/rel.c0804ca624963aab420cb418412b1c7fbae3454b/ZLUDA-windows-rocm5-amd64.zip > zluda.zip
+-tar -xf zluda.zip
+-del zluda.zip
+-copy zluda\cublas.dll env\Lib\site-packages\torch\lib\cublas64_11.dll /y
+-copy zluda\cusparse.dll env\Lib\site-packages\torch\lib\cusparse64_11.dll /y
+-copy zluda\nvrtc.dll env\Lib\site-packages\torch\lib\nvrtc64_112_0.dll /y
+diff --git a/assets/zluda/patch-zluda-hip61.bat b/assets/zluda/patch-zluda-hip61.bat
+deleted file mode 100644
+index d5ab8481..00000000
+--- a/assets/zluda/patch-zluda-hip61.bat
++++ /dev/null
+@@ -1,7 +0,0 @@
+-rmdir /S /q zluda
+-curl -s -L https://github.com/lshqqytiger/ZLUDA/releases/download/rel.c0804ca624963aab420cb418412b1c7fbae3454b/ZLUDA-windows-rocm6-amd64.zip > zluda.zip
+-tar -xf zluda.zip
+-del zluda.zip
+-copy zluda\cublas.dll env\Lib\site-packages\torch\lib\cublas64_11.dll /y
+-copy zluda\cusparse.dll env\Lib\site-packages\torch\lib\cusparse64_11.dll /y
+-copy zluda\nvrtc.dll env\Lib\site-packages\torch\lib\nvrtc64_112_0.dll /y
+diff --git a/assets/zluda/patch-zluda-hip62.bat b/assets/zluda/patch-zluda-hip62.bat
+deleted file mode 100644
+index 87b4a7d7..00000000
+--- a/assets/zluda/patch-zluda-hip62.bat
++++ /dev/null
+@@ -1,11 +0,0 @@
+-rmdir /S /q zluda
+-curl -s -L https://github.com/lshqqytiger/ZLUDA/releases/download/rel.5e717459179dc272b7d7d23391f0fad66c7459cf/ZLUDA-windows-rocm6-amd64.zip > zluda.zip
+-tar -xf zluda.zip
+-del zluda.zip
+-copy env\Lib\site-packages\torch\lib\nvrtc64_112_0.dll env\Lib\site-packages\torch\lib\nvrtc_cuda.dll /y
+-copy zluda\cublas.dll env\Lib\site-packages\torch\lib\cublas64_11.dll /y
+-copy zluda\cusparse.dll env\Lib\site-packages\torch\lib\cusparse64_11.dll /y
+-copy zluda\nvrtc.dll env\Lib\site-packages\torch\lib\nvrtc64_112_0.dll /y
+-copy zluda\cufft.dll env\Lib\site-packages\torch\lib\cufft64_10.dll /y
+-copy zluda\cufftw.dll env\Lib\site-packages\torch\lib\cufftw64_10.dll /y
+-pause
+\ No newline at end of file
+diff --git a/assets/zluda/patch-zluda-hip64.bat b/assets/zluda/patch-zluda-hip64.bat
+deleted file mode 100644
+index 3f351581..00000000
+--- a/assets/zluda/patch-zluda-hip64.bat
++++ /dev/null
+@@ -1,11 +0,0 @@
+-rmdir /S /q zluda
+-curl -s -L https://github.com/lshqqytiger/ZLUDA/releases/download/rel.854c58e1565c3597e17046d7cc2b1eab96fcdf55/ZLUDA-windows-amd64.zip > zluda.zip
+-tar -xf zluda.zip
+-del zluda.zip
+-copy env\Lib\site-packages\torch\lib\nvrtc64_112_0.dll env\Lib\site-packages\torch\lib\nvrtc_cuda.dll /y
+-copy zluda\cublas.dll env\Lib\site-packages\torch\lib\cublas64_11.dll /y
+-copy zluda\cusparse.dll env\Lib\site-packages\torch\lib\cusparse64_11.dll /y
+-copy zluda\nvrtc.dll env\Lib\site-packages\torch\lib\nvrtc64_112_0.dll /y
+-copy zluda\cufft.dll env\Lib\site-packages\torch\lib\cufft64_10.dll /y
+-copy zluda\cufftw.dll env\Lib\site-packages\torch\lib\cufftw64_10.dll /y
+-pause
+\ No newline at end of file
+diff --git a/assets/zluda/run-applio-amd.bat b/assets/zluda/run-applio-amd.bat
+deleted file mode 100644
+index 6adba687..00000000
+--- a/assets/zluda/run-applio-amd.bat
++++ /dev/null
+@@ -1,16 +0,0 @@
+-@echo off
+-setlocal
+-title Applio
+-
+-if not exist env (
+-    echo Please run 'run-install.bat' first to set up the environment.
+-    pause
+-    exit /b 1
+-)
+-
+-set HIP_VISIBLE_DEVICES="0"
+-set ZLUDA_COMGR_LOG_LEVEL=1
+-SET DISABLE_ADDMM_CUDA_LT=1
+-zluda\zluda.exe -- env\python.exe app.py --open
+-echo.
+-pause
+\ No newline at end of file
+diff --git a/run-applio.bat b/run-applio.bat
+deleted file mode 100644
+index e42e30c9..00000000
+--- a/run-applio.bat
++++ /dev/null
+@@ -1,24 +0,0 @@
+-@echo off
+-
+-if /i "%cd%"=="C:\Windows\System32" (
+-    color 0C
+-    echo Applio does not require administrator permissions and should be run as a regular user.
+-    echo.
+-    pause
+-    exit /b 1
+-)
+-
+-setlocal
+-for %%F in ("%~dp0.") do set "folder_name=%%~nF"
+-
+-title %folder_name%
+-
+-if not exist env (
+-    echo Please run 'run-install.bat' first to set up the environment.
+-    pause
+-    exit /b 1
+-)
+-
+-env\python.exe app.py --open
+-echo.
+-pause
+diff --git a/run-applio.sh b/run-applio.sh
+old mode 100644
+new mode 100755
+diff --git a/run-install.bat b/run-install.bat
+deleted file mode 100644
+index 53ec5151..00000000
+--- a/run-install.bat
++++ /dev/null
+@@ -1,112 +0,0 @@
+-@echo off
+-setlocal enabledelayedexpansion
+-title Applio Installer
+-
+-echo Welcome to the Applio Installer!
+-echo.
+-
+-set "INSTALL_DIR=%cd%"
+-set "MINICONDA_DIR=%UserProfile%\Miniconda3"
+-set "ENV_DIR=%INSTALL_DIR%\env"
+-set "MINICONDA_URL=https://repo.anaconda.com/miniconda/Miniconda3-py312_25.11.1-1-Windows-x86_64.exe"
+-set "CONDA_EXE=%MINICONDA_DIR%\Scripts\conda.exe"
+-
+-set "startTime=%TIME%"
+-set "startHour=%TIME:~0,2%"
+-set "startMin=%TIME:~3,2%"
+-set "startSec=%TIME:~6,2%"
+-set /a startHour=1%startHour% - 100
+-set /a startMin=1%startMin% - 100
+-set /a startSec=1%startSec% - 100
+-set /a startTotal = startHour*3600 + startMin*60 + startSec
+-
+-call :cleanup
+-call :install_miniconda
+-call :create_conda_env
+-call :install_dependencies
+-
+-set "endTime=%TIME%"
+-set "endHour=%TIME:~0,2%"
+-set "endMin=%TIME:~3,2%"
+-set "endSec=%TIME:~6,2%"
+-set /a endHour=1%endHour% - 100
+-set /a endMin=1%endMin% - 100
+-set /a endSec=1%endSec% - 100
+-set /a endTotal = endHour*3600 + endMin*60 + endSec
+-set /a elapsed = endTotal - startTotal
+-if %elapsed% lss 0 set /a elapsed += 86400
+-set /a hours = elapsed / 3600
+-set /a minutes = (elapsed %% 3600) / 60
+-set /a seconds = elapsed %% 60
+-
+-echo Installation time: %hours% hours, %minutes% minutes, %seconds% seconds.
+-echo.
+-
+-echo Applio has been installed successfully!
+-echo To start Applio, please run 'run-applio.bat'.
+-echo.
+-pause
+-exit /b 0
+-
+-:cleanup
+-echo Cleaning up unnecessary files...
+-for %%F in (Makefile Dockerfile docker-compose.yaml *.sh) do if exist "%%F" del "%%F"
+-echo Cleanup complete.
+-echo.
+-exit /b 0
+-
+-:install_miniconda
+-if exist "%CONDA_EXE%" (
+-    echo Miniconda already installed. Skipping installation.
+-    exit /b 0
+-)
+-
+-echo Miniconda not found. Starting download and installation...
+-powershell -Command "& {Invoke-WebRequest -Uri '%MINICONDA_URL%' -OutFile 'miniconda.exe'}"
+-if not exist "miniconda.exe" goto :download_error
+-
+-start /wait "" miniconda.exe /InstallationType=JustMe /RegisterPython=0 /S /D=%MINICONDA_DIR%
+-if errorlevel 1 goto :install_error
+-
+-del miniconda.exe
+-echo Miniconda installation complete.
+-echo.
+-exit /b 0
+-
+-:create_conda_env
+-echo Creating Conda environment...
+-call "%MINICONDA_DIR%\_conda.exe" create --no-shortcuts -y -k --prefix "%ENV_DIR%" python=3.12
+-if errorlevel 1 goto :error
+-echo Conda environment created successfully.
+-echo.
+-
+-if exist "%ENV_DIR%\python.exe" (
+-    echo Installing uv package installer...
+-    "%ENV_DIR%\python.exe" -m pip install uv
+-    if errorlevel 1 goto :error
+-    echo uv installation complete.
+-    echo.
+-)
+-exit /b 0
+-
+-:install_dependencies
+-echo Installing dependencies...
+-call "%MINICONDA_DIR%\condabin\conda.bat" activate "%ENV_DIR%" || goto :error
+-uv pip install -r "%INSTALL_DIR%\requirements.txt" --extra-index-url https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match || goto :error
+-call "%MINICONDA_DIR%\condabin\conda.bat" deactivate
+-echo Dependencies installation complete.
+-echo.
+-exit /b 0
+-
+-:download_error
+-echo Download failed. Please check your internet connection and try again.
+-goto :error
+-
+-:install_error
+-echo Miniconda installation failed.
+-goto :error
+-
+-:error
+-echo An error occurred during installation. Please check the output above for details.
+-pause
+-exit /b 1
+diff --git a/run-install.sh b/run-install.sh
+old mode 100644
+new mode 100755
+diff --git a/run-tensorboard.bat b/run-tensorboard.bat
+deleted file mode 100644
+index b879c391..00000000
+--- a/run-tensorboard.bat
++++ /dev/null
+@@ -1,13 +0,0 @@
+-@echo off
+-setlocal
+-title Tensorboard
+-
+-if not exist env (
+-    echo Please run 'run-install.bat' first to set up the environment.
+-    pause
+-    exit /b 1
+-)
+-
+-env\python.exe core.py tensorboard
+-echo.
+-pause
+diff --git a/rvc/infer/infer.py b/rvc/infer/infer.py
+index 1767a4a8..5ff582ce 100644
+--- a/rvc/infer/infer.py
++++ b/rvc/infer/infer.py
+@@ -451,7 +451,7 @@ class VoiceConverter:
+             weight_root (str): Path to the model weights.
+         """
+         self.cpt = (
+-            torch.load(weight_root, map_location="cpu", weights_only=True)
++            torch.load(weight_root, map_location="cpu", weights_only=False)
+             if os.path.isfile(weight_root)
+             else None
+         )
+diff --git a/rvc/realtime/audio.py b/rvc/realtime/audio.py
+index 2bbc5abb..871fc8f6 100644
+--- a/rvc/realtime/audio.py
++++ b/rvc/realtime/audio.py
+@@ -24,9 +24,6 @@ class ServerAudioDevice:
+ 
+ 
+ def check_the_device(device, type: str = "input"):
+-    if sys.platform == "linux" and "hw:" not in device["name"]:
+-        return False
+-
+     if type == "input":
+         return device["max_input_channels"] > 0
+     else:
