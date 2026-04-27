@@ -1,0 +1,16 @@
+--- a/rvc/realtime/audio.py
++++ b/rvc/realtime/audio.py
+@@ -351,6 +351,13 @@
+             input_audio_device.max_input_channels,
+             output_audio_device.max_output_channels,
+         )
++        # rvc-audio-experiment patch (2026-04-27): clamp to <=2 so that
++        # PulseAudio/ALSA virtual devices that advertise 32 channels do not
++        # cause mono voice to be splattered across aux channels and lost
++        # in the downmix to the stereo sink. Voice conversion is mono;
++        # 2 channels is plenty.
++        input_channels = min(input_channels, 2)
++        output_channels = min(output_channels, 2)
+
+         (
+             input_extra_setting,
