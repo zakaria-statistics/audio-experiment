@@ -5,12 +5,45 @@
 > work progresses. The companion file `/root/audio-context.md` is a historical
 > runbook from a prior ChatGPT session and is being merged into this doc.
 
-Last meaningful update: 2026-04-26 — **VM-to-Teams-machine audio bridge
-validated end-to-end via 3.5 mm aux cable.** Plantronics mic on 7780 →
-Applio Realtime conversion in VM 9100 → QEMU intel-hda audio device
-backed by host ALSA `hw:2,0` → 7780 3.5 mm jack → aux cable → 5440 USB
-audio adapter mic-in → Windows Sound Recorder. Recording is clean (no
-echo, good level after gain tuning). **Note on the latency number:**
+Last meaningful update: 2026-04-27 — **Chain simplified onto new USB
+hardware, end-to-end validated to 5440 Sound Recorder.** New mic
+(Medeli USB, 0a67:0001) and new USB-to-3.5mm adapter (Walmart AB13X,
+001f:0b21) are USB-passthrough'd into VM 9100 (`usb1` and `usb2`),
+replacing the Plantronics + QEMU virtual-HDA hop. New chain:
+Medeli USB mic on 7780 → VM 9100 / Applio Realtime → Walmart USB-jack
+adapter on 7780 → aux cable → 5440 USB audio adapter mic-in → Windows
+Sound Recorder (clean, good level). The QEMU `-audiodev alsa
+-device ich9-intel-hda -device hda-output` chain is no longer in the
+audio path but is left in `/etc/pve/qemu-server/9100.conf` as a
+fallback. New production rollback snapshot: `new_usb_chain_validated`.
+
+Two persistent fixes baked in for the new chain:
+- **Applio channel clamp** (`rvc/realtime/audio.py`, commit `c8a0ce82`,
+  mirrored in `patches/applio/2026-04-27-clamp-output-channels.patch`):
+  clamp realtime input/output channels to ≤2. Without it, ALSA's
+  `pulse` plugin advertises 32 channels, Applio repeats its mono
+  output across all of them, and Pulse's downmix to analog-stereo
+  drops/attenuates the 24 aux channels — a ~16× volume loss.
+- **Pulse defaults pinning** (`~/.config/pulse/default.pa.d/01-rvc.pa`
+  + `~/.config/systemd/user/rvc-pulse-defaults.service`): the
+  `default.pa.d` script alone isn't enough because USB sources
+  haven't enumerated when it runs at Pulse startup; the systemd
+  oneshot re-pins via `pactl set-default-{sink,source}` after pulse
+  is fully up. Walmart sink + Medeli source are now persistent
+  across VM reboots.
+
+**Known annoyance** (not fixed in this pass): Applio's Input/Output
+Gain sliders default to 100 % every launch — `save_realtime_settings`
+in `tabs/realtime/realtime.py` (~line 290) doesn't include the gain
+fields. ~6-line patch to add them is queued for a follow-up.
+
+Earlier 2026-04-26 update — **VM-to-Teams-machine audio bridge
+validated end-to-end via 3.5 mm aux cable** on the legacy chain:
+Plantronics mic on 7780 → Applio Realtime in VM 9100 → QEMU
+intel-hda audio device backed by host ALSA `hw:2,0` → 7780 3.5 mm
+jack → aux cable → 5440 USB audio adapter mic-in → Windows Sound
+Recorder. Recording was clean (no echo, good level after gain
+tuning). **Note on the latency number:**
 Applio UI displays 22–25 ms, but that's **per-block model
 forward-pass time only** — NOT end-to-end. The Microsoft Teams
 "Make a test call" feature is a record-then-replay loop, not a
